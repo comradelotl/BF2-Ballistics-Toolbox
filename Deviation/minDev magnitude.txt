@@ -9,15 +9,45 @@ Camera FOV 0.17453 = 10°, or 600 MOA, or 600/1080 = 0.555 MOA per pixel.
 
 Method: 5-shot groups, measuring the pixel distance of the two most distant shots in MOA (Extreme spread)
 
-Results: average of 104.4204819 MOA 
-and a standard deviation of ~30 MOA
+Results: average of 104.4204819 MOA  / 0.03 radians
+Variation between ES measures: +/- 30 MOA
 
 Conclusion 0.01 is ~1 MOA ±0.3 SD
 
-I doubt that the devs parametrized minDev as MOA. 
-Alternative interpretations that fit into the uncertainty range would include 
-1.75 degree, which is 105 MOA or
-0.03 radians, which is 103.13 MOA.
+---------------
+update: 
+according to https://bf2.us deviation is set over the per-axis standard deviation atan(0.01 × dev), which is 34.38 MOA.
+The per axis SD must not be confused with the SD of ES-measurements. 
+
+the expected extreme spread of 1 mio random five shots gives a standard deviation of 3.0657, times 34.38 MOA is 105.4 MOA
+.....................
+import numpy as np
+
+rng = np.random.default_rng(42)
+
+groups = 1_000_000
+
+# Generate 1 million groups of five impacts
+shots = rng.normal(0, 1, (groups, 5, 2))
+
+# Calculate all pairwise distances
+distances = np.linalg.norm(
+    shots[:, :, None, :] -
+    shots[:, None, :, :],
+    axis=3
+)
+
+# Maximum pairwise distance per group
+es = np.max(
+    np.triu(distances, k=1),
+    axis=(1, 2)
+)
+
+print("Mean ES:", es.mean())
+print("SD of ES:", es.std())
+.....................
+
+-----------------
 
 Shot group results in MOA:
 79

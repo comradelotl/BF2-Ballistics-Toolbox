@@ -11,7 +11,7 @@ Alon Tavor and BF2 Developer Wiki for the physics parameters
 
 https://alontavor.github.io/
 
-https://bf2.us/dev/weapons/projectiles/
+https://bf2.us/dev/
 
 Project Dalian for the .baf readout
 

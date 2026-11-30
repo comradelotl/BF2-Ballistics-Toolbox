@@ -180,7 +180,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):
     <div><label for="bf">BF2 base gravity</label><input id="bf" type="text" inputmode="decimal" value="1.5" readonly title="9.81x 1.5"></div>
     <div><label for="bm">Projectile mass (kg)<span id="bmOff" class="offtag" hidden> · off (drag = 0)</span></label><span class="df"><input id="bm" type="text" inputmode="decimal" min="0" value="1"><span class="ghost" id="bmGhost">(BF2 default)</span></span></div>
     <div><label for="bdr">Drag</label><span class="df"><input id="bdr" type="text" inputmode="decimal" min="0" value="0"><span class="ghost" id="bdrGhost">(BF2 default)</span></span></div>
-    <div><label for="bord">BF2 bullet calculation (30 ticks/s)</label><select class="w" id="bord" disabled title="Update order of physics calculations. Instead of a smooth continuous application of parameters, the engine applies them first once per server tick and moves the projectile then to the next point. This leads to a slightly larger bullet drop"><option value="vel">Velocity first</option><option value="move">Move first</option><option value="smooth">Smooth (continuous)</option></select></div>
+    <div><label for="bord">BF2 bullet calculation (30 ticks/s)</label><select class="w" id="bord" disabled title="Update order of physics calculations. Instead of a smooth continuous application, the engine steps once per server tick: drag acts on the old velocity, the projectile moves with the average of old and new velocity, and gravity is only stored for the next tick, so it acts one tick late"><option value="vel">Velocity first</option><option value="engine">Wiki step (gravity one tick late; does not match in-game tests)</option><option value="move">Move first</option><option value="smooth">Smooth (continuous)</option></select></div>
     <div class="seg" style="grid-column:1/-1"><label><input type="radio" name="fc" id="fcSingle" checked><span>SingleFireComp</span></label><label><input type="radio" name="fc" id="fcMulti"><span>MultiFireComp</span></label></div>
     <div><label for="be">Barrel elevation (°)</label><input id="be" type="number" step="any" value="0" readonly title="Derived from the zero range"></div>
     <div><label for="bz">Zero point (m)</label><input id="bz" type="number" step="any" value="0" readonly></div>
@@ -275,10 +275,9 @@ ObjectTemplate.hasMobilePhysics 0
     <label class="chk"><input id="hmT" type="checkbox"> Show soldier and tank targets</label>
     <p class="note">minDev is independent of zoom level, decrease the FOV to better view the visualizer. Four zones hold all shots: red (25%), yellow (50 %), green (75%), blue (99%). The ring represents the average distance of a shot from the aim point.</p>
   </div>
-  <p class="note"><b>RMS MOA:</b><br>Typical distance a shot lands from the aimpoint centre. minDev 1.0 gives about 46 RMS MOA (measured on 250 shots).<br><b>Extreme spread MOA (ES):</b>
-  <br>Largest distance between any two shots of a group. The values shown are the mean for a 5-shot group, about 2.17 × RMS, so minDev 1.0 gives about 100 MOA. Larger groups spread wider.<br>
-  <br>minDev = 0.01 or smaller will collapse to zero deviation.<br> <br><b>Hit chance:</b><br>Probability that a single shot lands on the target (a square) when aimed at its centre. The scatter is round, centred and bell-curve shaped (checked on 250 measured shots). 
-  The plausible range assumes the scatter constant is uncertain by ±10% (95% interval from those shots).</p>
+  <p class="note"><b>RMS MOA:</b><br>Typical distance a shot lands from the aimpoint centre. Each axis of a shot gets an independent bell-curve offset with standard deviation 0.01 × minDev (the sideways offset at range R is R × 0.01 × minDev × a Gaussian table value), so minDev 1.0 is 34.38 MOA per axis and 48.62 RMS MOA.<br><b>Extreme spread MOA (ES):</b>
+  <br>Largest distance between any two shots of a group. The values shown are the mean for a 5-shot group, about 3.06 × the per-axis deviation (2.17 × RMS), so minDev 1.0 gives about 105 MOA. Larger groups spread wider.<br>
+  <br>minDev = 0.01 or smaller will collapse to zero deviation (the engine checks the final deviation after stance and zoom modifiers).<br> <br><b>Hit chance:</b><br>Probability that a single shot lands on the target (a square) when aimed at its centre. The scatter is round, centred and bell-curve shaped, taken directly from the engine formula, so no uncertainty range is needed.</p>
 </details>
 
 </div>
@@ -320,9 +319,10 @@ function row(k,v){return "<tr><td>"+k+"</td><td>"+v+"</td></tr>"}
 function head(t){return "<tr><th colspan=2>"+t+"</th></tr>"}
 
 function ballistic(){var v=num("bv"),g=9.81*num("bf")*num("bg"),al=(num("be")+num("hrx"))/R2D,c=Math.cos(al);return{v:v,g:g,c:c,s:Math.sin(al),d:dragK(),o:$("bord").value,t:Math.tan(al),h:-num("hc")*num("hk")}}
-function sim(b,xmax){var dt=1/30,X=[0],Y=[0],x=0,y=0,vx=b.v*b.c,vy=b.v*b.s,n=0,mf=b.o==="move";
+function sim(b,xmax){var dt=1/30,X=[0],Y=[0],x=0,y=0,vx=b.v*b.c,vy=b.v*b.s,n=0,mf=b.o==="move",ax=0,ay=0;
   while(x<xmax&&n++<4000&&y>-5000){
     if(b.o==="smooth"){var kd=b.d*dt;if(kd<1e-9){x+=vx*dt;y+=vy*dt-b.g*dt*dt/2;vy-=b.g*dt}else{var e=Math.exp(-kd),w=vy+b.g/b.d;x+=vx*(1-e)/b.d;y+=w*(1-e)/b.d-b.g*dt/b.d;vx*=e;vy=w*e-b.g/b.d}}
+    else if(b.o==="engine"){var qx=ax-b.d*vx,qy=ay-b.d*vy,nx=vx+qx*dt,ny=vy+qy*dt;x+=dt*(vx+nx)/2;y+=dt*(vy+ny)/2;vx=nx;vy=ny;ax=0;ay=-b.g}
     else if(mf){x+=vx*dt;y+=vy*dt;vx-=b.d*vx*dt;vy-=(b.d*vy+b.g)*dt}
     else{vx-=b.d*vx*dt;vy-=(b.d*vy+b.g)*dt;x+=vx*dt;y+=vy*dt}
     if(!(vx>0))break;X.push(x);Y.push(y)}
@@ -450,14 +450,14 @@ function cmd(){
 }
 function csvOut(){var g=parseInt($("gs").value)||0;return "x,y,group\n"+pts.map(function(p,i){return p.x.toFixed(1)+","+p.y.toFixed(1)+","+(g>0?Math.floor(i/g):0)}).join("\n")}
 
-var HM_K=46,HM_MEAN=Math.sqrt(Math.PI/2);
+var HM_MEAN=Math.sqrt(Math.PI/2);
 var HM_ZONES=[[.99,"#3b7ddd"],[.75,"#3cb44b"],[.50,"#f2c230"],[.25,"#e5483a"]];
 function hmMinDev(){var v=parseFloat(String($("erD").value).replace(",","."));return isFinite(v)?v:0}
 function hmRad(p,sig){return sig*Math.sqrt(-2*Math.log(1-p))}
 function drawHeat(c,sc,cx,cy,pxM){
   var dv=hmMinDev();
   if(!$("hm").checked||!(dv>0.010000001)||!(pxM>0))return;
-  var sig=HM_K*dv/Math.SQRT2*pxM,i,ro,ri;
+  var sig=0.01*dv*(180/Math.PI*60)*pxM,i,ro,ri;  /* engine: lateral offset = range x 0.01 x dev x table value */
   c.save();c.globalAlpha=.75;
   for(i=0;i<HM_ZONES.length;i++){
     ro=hmRad(HM_ZONES[i][0],sig);ri=i<HM_ZONES.length-1?hmRad(HM_ZONES[i+1][0],sig):0;
@@ -1027,13 +1027,13 @@ b.onclick=function(){
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
-var ES5_PER_RMS=2.172,K_DEF=46,UNC=0.10,SQ2=Math.SQRT2,FLOOR=0.010000001,RAD2MOA=180/Math.PI*60;
+var ES5_PER_SIG=3.0638,SQ2=Math.SQRT2,FLOOR=0.010000001,RAD2MOA=180/Math.PI*60;
 var IDS=["erM","erT","erR","erP","erD"];
 function n(i){var v=parseFloat(String($(i).value).replace(",","."));return isFinite(v)?v:0}
 function fd(v){return v.toFixed(6).replace(/0+$/,"").replace(/\.$/,"")}
 function erf(x){var sg=x<0?-1:1;x=Math.abs(x);var t=1/(1+0.3275911*x),y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);return sg*y}
 function targets(){return ["erM","erT"].map(function(id){var w=n(id);return w>0?{w:w,h:w}:null})}
-function halfMoa(s,R){return Math.atan(s/(2*R))*RAD2MOA}
+function halfMoa(s,R){return s/(2*R)*RAD2MOA}   /* offset / range, in MOA units (tangent plane) */
 /* hit probability of a w x h rectangle for round scatter with per-axis sigma (MOA) */
 function pHit(t,R,sig){
   if(!(sig>0))return 1;
@@ -1043,34 +1043,31 @@ function solveSig(t,R,P){
   var lo=0,hi=1;while(pHit(t,R,hi)>P&&hi<1e9)hi*=2;
   for(var i=0;i<90;i++){var m=(lo+hi)/2;if(pHit(t,R,m)>P)lo=m;else hi=m}
   return (lo+hi)/2}
-function sigOf(d,k){return d*k/SQ2}
+function sigOf(d){return 0.01*d*RAD2MOA}   /* engine: sideways velocity = 0.01 x dev x table value x speed, so offset/range = 0.01 x dev x table value (per-axis sigma in MOA) */
+function dOf(sig){return sig/RAD2MOA*100}
 function pctTxt(p){return p>=0.9995?"&gt; 99.9":(p*100).toFixed(1)}
 function tgtTxt(t){return t.w}
 function hitCalc(){
-  var R=n("erR"),D=n("erD"),T=targets(),o=$("erHit"),k=K_DEF;
+  var R=n("erR"),D=n("erD"),T=targets(),o=$("erHit");
   if(!(R>0)||!(D>0)){o.innerHTML="<div class='note' style='margin-top:3px'>Fill in range and minDev.</div>";return}
   var zero=D<FLOOR;   /* zero deviation: every shot hits */
   function cell(v){return "<td style='padding-left:12px;white-space:nowrap'>"+(v===null?"–":v)+"</td>"}
   function row(label,f){return "<tr><td>"+label+"</td>"+cell(T[0]?f(T[0]):null)+cell(T[1]?f(T[1]):null)+"</tr>"}
   var h="<table class='t4'><tr><th></th><th style='text-align:right'>Soldier</th><th style='text-align:right'>Tank</th></tr>"
    +row("Target size (m)",tgtTxt)
-   +row("<b>Hit chance (%)</b>",function(t){return zero?"<b>100 (zero deviation)</b>":"<b>"+pctTxt(pHit(t,R,sigOf(D,k)))+"</b>"})
-   +row("Plausible range (%)",function(t){
-      if(zero)return null;   /* no weapon scatter, so the constant's uncertainty does not matter */
-      var lo=pctTxt(pHit(t,R,sigOf(D,k*(1+UNC)))),hi=pctTxt(pHit(t,R,sigOf(D,k*(1-UNC))));
-      return lo===hi?lo:lo+" – "+hi})
+   +row("<b>Hit chance (%)</b>",function(t){return zero?"<b>100 (zero deviation)</b>":"<b>"+pctTxt(pHit(t,R,sigOf(D)))+"</b>"})
    +"</table>";
   if(zero)h+="<div class='kdWarn'>⚠ minDev below "+FLOOR+" collapses to zero deviation, so every shot hits.</div>";
   o.innerHTML=h}
 function calc(){
   hitCalc();
-  var R=n("erR"),P=n("erP"),T=targets(),o=$("erOut"),k=K_DEF,warn=[],names=["Soldier","Tank"];
+  var R=n("erR"),P=n("erP"),T=targets(),o=$("erOut"),warn=[],names=["Soldier","Tank"];
   var okR=R>0&&P>=1&&P<=99.9;
-  function metres(moa){return 2*R*Math.tan(moa/RAD2MOA/2)}
+  function metres(moa){return R*moa/RAD2MOA}
   var cols=T.map(function(t,i){
     if(!t)return null;
     if(!okR)return{t:t};
-    var d=solveSig(t,R,P/100)*SQ2/k,rms=d*k,es=rms*ES5_PER_RMS;
+    var sig=solveSig(t,R,P/100),d=dOf(sig),rms=sig*SQ2,es=sig*ES5_PER_SIG;
     if(d<FLOOR)warn.push(names[i]);
     return{t:t,d:d,es:es,rms:rms}});
   function cell(c,f){var v=c?f(c):null;return "<td style='padding-left:12px;white-space:nowrap'>"+(v===null||v===undefined?"–":v)+"</td>"}
